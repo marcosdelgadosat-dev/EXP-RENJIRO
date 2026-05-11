@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Cassino do Submundo</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Space+Mono&display=swap');
+        
+        body { font-family: 'Space Mono', monospace; background-color: #0d1a11; color: #e8e8e8; margin: 0; padding: 20px; text-align: center; overflow-x: hidden; }
+        h1, h2 { font-family: 'Cinzel', serif; color: #d4af37; text-shadow: 0 0 10px rgba(212, 175, 55, 0.5); }
+        .escondido { display: none !important; }
+        .painel { background: linear-gradient(145deg, #123522, #0b1f14); padding: 25px; border-radius: 12px; border: 2px solid #d4af37; box-shadow: 0 10px 30px rgba(0,0,0,0.8); margin: 10px auto; max-width: 900px; }
+        
+        .mesa { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; margin-top: 20px; }
+        .mao-jogador { background: #07120a; padding: 15px; border-radius: 10px; border: 2px solid #2e8b57; min-width: 220px; transition: 0.3s; position: relative; }
+        .turno-ativo { border: 3px solid #d4af37; box-shadow: 0 0 20px rgba(212, 175, 55, 0.6); transform: scale(1.05); }
+        .offline { opacity: 0.5; border-color: red !important; }
+        .vencedor { border: 4px solid gold; background: #261a00; box-shadow: 0 0 30px gold; }
+
+        .cartas { display: flex; justify-content: center; flex-wrap: wrap; }
+        .carta { background: white; padding: 15px 10px; margin: 5px; border-radius: 6px; font-weight: bold; font-size: 1.4em; border: 1px solid #ccc; box-shadow: 2px 4px 8px rgba(0,0,0,0.6); animation: dropIn 0.4s ease-out; transition: 0.2s; }
+        .carta.red { color: #8b0000; }
+        .carta.black { color: #111; }
+        
+        /* CARTA OCULTA (Verso do Baralho) */
+        .carta.oculta { 
+            background-color: #5a0000; color: #d4af37; border: 2px solid #d4af37; 
+            background-image: repeating-linear-gradient(45deg, #3a0000 25%, transparent 25%, transparent 75%, #3a0000 75%, #3a0000), repeating-linear-gradient(45deg, #3a0000 25%, #2a0000 25%, #2a0000 75%, #3a0000 75%, #3a0000); 
+            background-position: 0 0, 5px 5px; background-size: 10px 10px; text-shadow: 1px 1px 2px black;
+        }
+
+        .carta-selecionavel { cursor: pointer; }
+        .carta-selecionavel:hover { transform: translateY(-10px); box-shadow: 0 10px 20px rgba(212,175,55,0.5); }
+        .minha-carta-marcada { border: 3px solid #d4af37; background: #fffacd; }
+
+        .mesa-topdown { position: relative; width: 500px; height: 500px; margin: 40px auto; background: radial-gradient(circle, #0b1f14, #050a07); border: 8px solid #2e8b57; border-radius: 50%; box-shadow: inset 0 0 50px rgba(0,0,0,0.8), 0 0 30px rgba(0,0,0,0.5); }
+        .centro-mesa { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #555; font-size: 3em; }
+        .cadeira-isometrica { position: absolute; width: 140px; height: 160px; background: #111; border: 2px solid #555; border-radius: 8px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; transform: translate(-50%, -50%); transition: 0.3s; box-shadow: 0 10px 15px rgba(0,0,0,0.5); }
+        .cadeira-isometrica h3 { margin: 5px 0; font-size: 0.9em; color: #fff; word-break: break-all;}
+        .alvo-valido { cursor: crosshair; border-color: red; animation: pulsoAlvo 1.5s infinite; }
+        .alvo-valido:hover { background: #3b0000; transform: translate(-50%, -50%) scale(1.1); }
+        .arma-icon { font-size: 1.5em; position: absolute; top: -15px; text-shadow: 0 0 5px red; }
+        .avatar-img { width: 60px; height: 60px; border-radius: 50%; border: 2px solid #d4af37; object-fit: cover; margin-top: 5px; box-shadow: 0 4px 8px rgba(0,0,0,0.6); background-color: #222; }
+
+        @keyframes dropIn { from { transform: translateY(-50px) rotate(-10deg); opacity: 0; } to { transform: translateY(0) rotate(0); opacity: 1; } }
+        @keyframes pulsoAlvo { 0% { box-shadow: 0 0 5px red; } 50% { box-shadow: 0 0 20px red; } 100% { box-shadow: 0 0 5px red; } }
+        
+        button { background: #d4af37; color: #111; border: none; padding: 12px 20px; margin: 5px; cursor: pointer; font-weight: bold; border-radius: 6px; font-family: 'Space Mono', monospace; transition: 0.2s; }
+        button:hover { background: #f1c40f; transform: scale(1.05); }
+        button:disabled { background: #555; color: #888; cursor: not-allowed; transform: none; }
+        .btn-premium { background: #8b0000; color: white; }
+        .btn-reset { background: #ff0000; color: white; border: 2px solid white; box-shadow: 0 0 10px red; }
+        
+        #log { background: #050a07; border: 1px solid #2e8b57; padding: 15px; height: 120px; overflow-y: auto; text-align: left; margin-top: 20px; border-radius: 8px; }
+        .flash-tiro { animation: flashRed 0.5s; }
+        @keyframes flashRed { 0% { background-color: #8b0000; } 100% { background-color: #0d1a11; } }
+    </style>
+</head>
+<body>
+
+    <h1>Cassino do Submundo</h1>
+
+    <div id="tela-login" class="painel">
+        <h2>Apresente-se à Banca</h2>
+        
+        <select id="select-nome" onchange="verificarSelecao()" style="padding:10px; border-radius:4px; margin-bottom: 10px; width: 100%; max-width: 250px; background: #0a1f12; color: #d4af37; font-weight: bold; border: 1px solid #d4af37;">
+            <option value="" disabled selected>Selecione seu Personagem</option>
+            <option value="Renjiro">Renjiro (A Banca)</option>
+            <option value="Takeshi">Takeshi</option>
+            <option value="Marcos">Marcos</option>
+            <option value="Yumi">Yumi</option>
+            <option value="NPC">Outro / NPC...</option>
+        </select>
+        <br>
+        <input type="text" id="input-nome-npc" class="escondido" placeholder="Digite o nome do NPC..." style="padding:10px; border-radius:4px; margin-bottom: 10px; width: 100%; max-width: 250px;">
+        <br>
+        <input type="password" id="input-chave" class="escondido" placeholder="Chave do Dealer" style="padding:10px; border-radius:4px; margin-bottom: 10px; width: 100%; max-width: 250px;">
+        <br>
+        <button onclick="entrar()">Entrar</button>
+    </div>
+
+    <div id="tela-lobby" class="painel escondido">
+        <h2>Aguardando Jogadores...</h2>
+        <ul id="lista-lobby" style="list-style: none; padding: 0; font-size: 1.2em;"></ul>
+        <div id="controles-dealer-lobby" class="escondido">
+            <button class="btn-premium" onclick="iniciarJogo('iniciarBlackjack')">♠ Iniciar Blackjack</button>
+            <button class="btn-premium" onclick="iniciarJogo('iniciarRoleta')">🔫 Iniciar Roleta</button>
+        </div>
+    </div>
+
+    <div id="tela-blackjack" class="painel escondido">
+        <h2>Mesa de Blackjack</h2>
+        <div id="status-turno-bj" style="color: gold; margin-bottom: 10px; font-size: 1.2em;"></div>
+        
+        <div>
+            <button id="btn-comprar" onclick="acao('comprarCarta')" disabled>Comprar Carta</button>
+            <button id="btn-parar" onclick="acao('parar')" disabled>Parar</button>
+            <button id="btn-mudar-roleta" class="btn-premium escondido" onclick="iniciarJogo('iniciarRoleta')">🔫 Ir p/ Roleta Russa</button>
+            <button class="btn-reset escondido" onclick="acao('resetarCassino')">❌ Encerrar Cassino</button>
+        </div>
+        <div id="mesa-blackjack" class="mesa"></div>
+    </div>
+
+    <div id="tela-roleta" class="painel escondido">
+        <h2>Roleta Russa da Calamidade</h2>
+        <div id="status-turno-roleta" style="color: red; margin-bottom: 10px; font-size: 1.2em;"></div>
+        
+        <div>
+            <button id="btn-sentir-tambor" class="btn-premium escondido" onclick="acao('pedirSorte')">Sentir Tambor</button>
+            <button class="btn-reset escondido" onclick="acao('resetarCassino')">❌ Encerrar Cassino</button>
+            <p style="color:#aaa;"><em>(Clique no jogador alvo na mesa para atirar)</em></p>
+        </div>
+        
+        <div class="mesa-topdown" id="mesa-topdown">
+            <div class="centro-mesa">🪦</div>
+        </div>
+    </div>
+
+    <div id="log"></div>
+
+    <script>
+        const socket = io();
+        let meuId = null;
+        let souPremium = false;
+        let minhaCartaParaRoubo = null; 
+
+        const sons = {
+            'carta': new Audio('/sons/carta.mp3'),
+            'tiro': new Audio('/sons/tiro.mp3'),
+            'click': new Audio('/sons/click.mp3'),
+            'fichas': new Audio('/sons/fichas.mp3'),
+            'vitoria': new Audio('/sons/vitoria.mp3'),
+            'jackpot': new Audio('/sons/jackpot.mp3')
+        };
+        socket.on('tocarSom', (somId) => { if(sons[somId]) { sons[somId].currentTime = 0; sons[somId].play().catch(e=>console.log("Audio bloqueado.")); } });
+
+        window.onload = () => {
+            const urlParams = new URLSearchParams(window.location.search);
+            const reconnectId = urlParams.get('reconnect');
+            if (reconnectId) {
+                let nome = prompt("Reconexão Detectada! Digite seu nome para confirmar:");
+                if(nome) {
+                    socket.emit('entrar', { nome: nome, reconnectId: reconnectId });
+                    document.getElementById('tela-login').classList.add('escondido');
+                }
+            }
+        };
+
+        socket.on('reiniciarNavegador', () => { window.location.href = window.location.pathname; });
+
+        function verificarSelecao() {
+            const select = document.getElementById('select-nome');
+            const inputNPC = document.getElementById('input-nome-npc');
+            const inputChave = document.getElementById('input-chave');
+            
+            if (select.value === 'NPC') {
+                inputNPC.classList.remove('escondido');
+            } else {
+                inputNPC.classList.add('escondido');
+            }
+
+            if (select.value === 'Renjiro') {
+                inputChave.classList.remove('escondido');
+            } else {
+                inputChave.classList.add('escondido');
+                inputChave.value = ''; 
+            }
+        }
+
+        function entrar() {
+            let nome = document.getElementById('select-nome').value;
+            if (nome === 'NPC') nome = document.getElementById('input-nome-npc').value;
+            
+            const chave = document.getElementById('input-chave').value;
+            if(!nome) return alert("Selecione ou digite um nome!");
+            
+            socket.emit('entrar', { nome, chave });
+            document.getElementById('tela-login').classList.add('escondido');
+        }
+
+        function acao(comando) { socket.emit(comando); }
+        function iniciarJogo(comando) { socket.emit(comando); }
+        function atirar(alvoId) { socket.emit('atirar', alvoId); }
+
+        function clickCarta(donoId, cartaIndex) {
+            if (!souPremium) return;
+            if (donoId === meuId) {
+                minhaCartaParaRoubo = cartaIndex;
+                renderizarMesaBJ(window.ultimoEstadoBJ); 
+            } else {
+                if (minhaCartaParaRoubo !== null) {
+                    socket.emit('roubarBlackjackDirigido', { alvoId: donoId, minhaIndex: minhaCartaParaRoubo, alvoIndex: cartaIndex });
+                    minhaCartaParaRoubo = null; 
+                } else alert("Selecione uma carta sua primeiro clicando nela!");
+            }
+        }
+
+        function addLog(msg, color="white") {
+            const log = document.getElementById('log');
+            log.innerHTML += `<div style="color:${color}; margin-bottom:4px;">> ${msg}</div>`;
+            log.scrollTop = log.scrollHeight;
+        }
+
+        socket.on('avisoGeral', (msg) => {
+            alert(msg);
+            addLog(msg, "gold");
+        });
+
+        socket.on('avisoPrivado', (msg) => alert(msg));
+
+        socket.on('jogadorCaiu', (dados) => {
+            if(confirm(`⚠️ O jogador ${dados.nome} DESCONECTOU!\nEle vai voltar? (OK = Sim / Cancelar = Expulsar)`)) {
+                let link = `${window.location.origin}?reconnect=${dados.id}`;
+                prompt(`Copie e envie este link para ele voltar na mesma cadeira:`, link);
+            } else socket.emit('expulsarJogador', dados.id);
+        });
+
+        socket.on('resultadoTiro', (res) => {
+            if(res.morreu) {
+                document.body.classList.add('flash-tiro');
+                setTimeout(() => document.body.classList.remove('flash-tiro'), 500);
+                addLog(`💥 ${res.alvo} FOI OBLIVIADO POR ${res.atirador}!`, "red");
+            } else {
+                addLog(`Click... ${res.alvo} sobreviveu ao gatilho de ${res.atirador}.`, "#aaa");
+            }
+        });
+
+        window.ultimoEstadoBJ = {};
+        function renderizarMesaBJ(estado) {
+            window.ultimoEstadoBJ = estado;
+            const { jogadores, turnoAtualId } = estado;
+            const mesa = document.getElementById('mesa-blackjack');
+            mesa.innerHTML = '';
+
+            for (let id in jogadores) {
+                const j = jogadores[id];
+                const isMeuTurno = (id === turnoAtualId && j.online && j.status === 'JOGANDO');
+                let classeMao = isMeuTurno ? "mao-jogador turno-ativo" : "mao-jogador";
+                if(!j.online) classeMao += " offline";
+                if(j.status === 'VENCEDOR') classeMao += " vencedor";
+                
+                let htmlCartas = j.cartas.map((c, idx) => {
+                    let classesExtra = "carta " + c.cor;
+                    if (souPremium) classesExtra += " carta-selecionavel";
+                    if (souPremium && id === meuId && minhaCartaParaRoubo === idx) classesExtra += " minha-carta-marcada";
+                    return `<span class="${classesExtra}" onclick="clickCarta('${id}', ${idx})">${c.texto}</span>`;
+                }).join('');
+
+                let trofeus = "🏆".repeat(j.vitorias || 0);
+
+                // Como os pontos ocultos retornam '?', a formatação de cor precisa checar se é maior que 21 apenas quando for numérico
+                let corStatus = '#ccc';
+                if (j.status === 'ESTOUROU' || j.status === 'PERDEU' || (typeof j.pontos === 'number' && j.pontos > 21)) corStatus = 'red';
+                else if (j.status === 'VENCEDOR') corStatus = 'gold';
+
+                mesa.innerHTML += `
+                    <div class="${classeMao}">
+                        <h3 style="margin:0;">${j.nome} - [${j.pontos}] ${!j.online ? '(CAIU)' : ''} ${trofeus}</h3>
+                        <p style="margin:5px 0; color: ${corStatus}; font-weight:bold;">${j.status}</p>
+                        <div class="cartas">${htmlCartas}</div>
+                    </div>
+                `;
+            }
+        }
+
+        function renderizarMesaTopDown(estado) {
+            const { jogadores, turnoAtualId } = estado;
+            const mesaTopDown = document.getElementById('mesa-topdown');
+            mesaTopDown.innerHTML = '<div class="centro-mesa">🪦</div>';
+            
+            let idsJogadores = Object.keys(jogadores);
+            let totalJogadores = idsJogadores.length;
+            let raio = 200; 
+            let eu = jogadores[meuId];
+            let ehMeuTurno = (turnoAtualId === meuId);
+            const iconeFallback = "https://cdn-icons-png.flaticon.com/512/149/149071.png";
+
+            idsJogadores.forEach((id, index) => {
+                let j = jogadores[id];
+                
+                let angulo = (index / totalJogadores) * 2 * Math.PI;
+                let x = 250 + raio * Math.cos(angulo); 
+                let y = 250 + raio * Math.sin(angulo);
+
+                let divCadeira = document.createElement('div');
+                divCadeira.className = 'cadeira-isometrica';
+                if(!j.online) divCadeira.classList.add('offline');
+                if(j.status === 'VENCEDOR') divCadeira.classList.add('vencedor');
+                if(id === turnoAtualId && j.status === 'VIVO') divCadeira.classList.add('turno-ativo');
+                
+                divCadeira.style.left = `${x}px`;
+                divCadeira.style.top = `${y}px`;
+
+                let htmlStatus = `<p style="margin:0; font-weight:bold; font-size: 0.9em; color: ${j.status==='MORTO'?'#8b0000':j.status==='VENCEDOR'?'gold':'#2e8b57'};">${j.status}</p>`;
+                let iconeArma = (id === turnoAtualId && j.status === 'VIVO') ? `<div class="arma-icon">🔫</div>` : '';
+                let trofeus = "🏆".repeat(j.vitorias || 0);
+
+                let imgFormatada = `/img/${j.nome.toLowerCase().replace(/\s/g, '')}.jpg`;
+
+                divCadeira.innerHTML = `
+                    ${iconeArma}
+                    <img src="${imgFormatada}" onerror="this.src='${iconeFallback}'" class="avatar-img">
+                    <h3>${j.nome} ${id===meuId?'(Você)':''}</h3>
+                    ${htmlStatus}
+                    <div style="font-size:0.8em;">${trofeus}</div>
+                `;
+
+                if (ehMeuTurno && j.status !== 'MORTO' && j.online) {
+                    let podeAtirarNesseCara = false;
+                    if (!eu.trunfoUsado) { podeAtirarNesseCara = true; } 
+                    else if (id === meuId) { podeAtirarNesseCara = true; } 
+
+                    if (podeAtirarNesseCara) {
+                        divCadeira.classList.add('alvo-valido');
+                        divCadeira.onclick = () => atirar(id);
+                        divCadeira.title = "Mirar e Atirar";
+                    }
+                }
+
+                mesaTopDown.appendChild(divCadeira);
+            });
+        }
+
+        socket.on('atualizarEstado', (estado) => {
+            const { fase, jogadores, turnoAtualId } = estado;
+            meuId = socket.id;
+            souPremium = jogadores[meuId]?.isPremium;
+            const ehMeuTurno = (turnoAtualId === meuId);
+
+            document.querySelectorAll('.painel').forEach(p => p.classList.add('escondido'));
+
+            if (fase === 'LOBBY') {
+                document.getElementById('tela-lobby').classList.remove('escondido');
+                if (souPremium) document.getElementById('controles-dealer-lobby').classList.remove('escondido');
+                const ul = document.getElementById('lista-lobby');
+                ul.innerHTML = '';
+                for (let id in jogadores) ul.innerHTML += `<li class="${!jogadores[id].online ? 'offline':''}">${jogadores[id].nome} ${jogadores[id].isPremium ? '👑' : ''}</li>`;
+            } 
+            else if (fase === 'BLACKJACK') {
+                document.getElementById('tela-blackjack').classList.remove('escondido');
+                if (souPremium) {
+                    document.getElementById('btn-mudar-roleta').classList.remove('escondido');
+                    document.querySelectorAll('.btn-reset').forEach(b => b.classList.remove('escondido'));
+                }
+                let nomeVez = jogadores[turnoAtualId] ? jogadores[turnoAtualId].nome : "Apurando...";
+                document.getElementById('status-turno-bj').innerText = `Turno de: ${nomeVez}`;
+                
+                let podeAgir = (ehMeuTurno && jogadores[meuId].status === 'JOGANDO');
+                document.getElementById('btn-comprar').disabled = !podeAgir;
+                document.getElementById('btn-parar').disabled = !podeAgir;
+
+                renderizarMesaBJ(estado);
+            }
+            else if (fase === 'ROLETA') {
+                document.getElementById('tela-roleta').classList.remove('escondido');
+                if (souPremium) {
+                    document.getElementById('btn-sentir-tambor').classList.remove('escondido');
+                    document.querySelectorAll('.btn-reset').forEach(b => b.classList.remove('escondido'));
+                }
+                let nomeVez = jogadores[turnoAtualId] ? jogadores[turnoAtualId].nome : "Apurando...";
+                document.getElementById('status-turno-roleta').innerText = `Arma na mão de: ${nomeVez}`;
+
+                renderizarMesaTopDown(estado);
+            }
+        });
+    </script>
+</body>
+</html>

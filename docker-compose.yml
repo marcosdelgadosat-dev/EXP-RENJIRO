@@ -1,0 +1,14 @@
+version: '3.8'
+
+services:
+  cassino-submundo:
+    build: .
+    container_name: cassino_rpg
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+    volumes:
+      - ./public/img:/app/public/img
+      - ./public/sons:/app/public/sons
